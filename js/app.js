@@ -793,25 +793,24 @@ class LunchApp {
     };
 
     if (this.gasUrl) {
+      if (this._submitting) return;
+      this._submitting = true;
+      this.setButtonsBusy('[onclick="app.submitOrder()"]', true);
       this.showToast("⏳ 正在寫入 Google 試算表 (raw紀錄)...");
-      try {
-        await fetch(this.gasUrl, {
-          method: "POST",
-          mode: "no-cors",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "submitOrder",
-            key: this.groupKey || DEFAULT_GROUP_KEY,
-            username: this.currentUser,
-            totalPrice: totalPrice,
-            itemDetails: itemDetailsStr,
-            orderDate: this.currentSelectedDate,
-            isSurgeon: this.isSurgeonChecked,
-            items: cartItems
-          })
-        });
-      } catch (err) {
-        console.warn("GAS POST order error:", err);
+      const result = await this.postToGas({
+        action: "submitOrder",
+        username: this.currentUser,
+        totalPrice: totalPrice,
+        itemDetails: itemDetailsStr,
+        orderDate: this.currentSelectedDate,
+        isSurgeon: this.isSurgeonChecked,
+        items: cartItems
+      });
+      this._submitting = false;
+      this.setButtonsBusy('[onclick="app.submitOrder()"]', false);
+      if (!result.ok) {
+        this.showToast(`❌ 訂單未寫入試算表：${result.message}，請再試一次`, 6000);
+        return;
       }
     }
 
@@ -883,25 +882,24 @@ class LunchApp {
     };
 
     if (this.gasUrl) {
+      if (this._submitting) return;
+      this._submitting = true;
+      this.setButtonsBusy('[onclick="app.submitCustomOrder()"]', true);
       this.showToast("⏳ 正在寫入 Google 試算表 (raw紀錄)...");
-      try {
-        await fetch(this.gasUrl, {
-          method: "POST",
-          mode: "no-cors",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "submitOrder",
-            key: this.groupKey || DEFAULT_GROUP_KEY,
-            username: this.currentUser,
-            totalPrice: itemPrice,
-            itemDetails: displayItemName,
-            orderDate: this.currentSelectedDate,
-            isSurgeon: this.isSurgeonChecked,
-            items: [{ name: displayItemName, price: itemPrice, qty: 1 }]
-          })
-        });
-      } catch (err) {
-        console.warn("GAS POST custom order error:", err);
+      const result = await this.postToGas({
+        action: "submitOrder",
+        username: this.currentUser,
+        totalPrice: itemPrice,
+        itemDetails: displayItemName,
+        orderDate: this.currentSelectedDate,
+        isSurgeon: this.isSurgeonChecked,
+        items: [{ name: displayItemName, price: itemPrice, qty: 1 }]
+      });
+      this._submitting = false;
+      this.setButtonsBusy('[onclick="app.submitCustomOrder()"]', false);
+      if (!result.ok) {
+        this.showToast(`❌ 訂單未寫入試算表：${result.message}，請再試一次`, 6000);
+        return;
       }
     }
 
@@ -1375,30 +1373,24 @@ class LunchApp {
     const order = this.orders.find(o => o.id === orderId);
     if (!order) return;
 
-    order.status = "已取消";
-    this.saveLocalState();
-
     this.closeCancelConfirmModal();
     this.showToast("⏳ 正在更新取消狀態...");
 
     if (this.gasUrl) {
-      try {
-        await fetch(this.gasUrl, {
-          method: "POST",
-          mode: "no-cors",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "cancelOrder",
-            key: this.groupKey || DEFAULT_GROUP_KEY,
-            orderId: order.id,
-            username: order.username,
-            orderDate: order.date || this.currentSelectedDate
-          })
-        });
-      } catch (err) {
-        console.warn("GAS cancel order error:", err);
+      const result = await this.postToGas({
+        action: "cancelOrder",
+        orderId: order.id,
+        username: order.username,
+        orderDate: order.date || this.currentSelectedDate
+      });
+      if (!result.ok) {
+        this.showToast(`❌ 取消失敗：${result.message}，請再試一次`, 6000);
+        return;
       }
     }
+
+    order.status = "已取消";
+    this.saveLocalState();
 
     this.updateUserUI();
     this.renderOverview();
@@ -1532,22 +1524,16 @@ class LunchApp {
 
     if (this.gasUrl) {
       this.showToast("⏳ 正在傳送儲值紀錄至 Google 試算表...");
-      try {
-        await fetch(this.gasUrl, {
-          method: "POST",
-          mode: "no-cors",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "addTopUp",
-            key: this.groupKey || DEFAULT_GROUP_KEY,
-            username: uName,
-            amount: amount,
-            note: note,
-            status: "未收款"
-          })
-        });
-      } catch (err) {
-        console.warn("GAS POST topup error:", err);
+      const result = await this.postToGas({
+        action: "addTopUp",
+        username: uName,
+        amount: amount,
+        note: note,
+        status: "未收款"
+      });
+      if (!result.ok) {
+        this.showToast(`❌ 儲值紀錄未寫入試算表：${result.message}，請再試一次`, 6000);
+        return;
       }
     }
 
@@ -1607,6 +1593,46 @@ class LunchApp {
         statusBox.className = "status-box error";
         statusBox.textContent = `❌ 連線失敗: ${err.message}`;
       }
+    }
+  }
+
+  // 送出期間停用按鈕並顯示轉圈動畫
+  setButtonsBusy(selector, busy) {
+    document.querySelectorAll(selector).forEach(btn => {
+      if (busy) {
+        btn.dataset.originalHtml = btn.innerHTML;
+        btn.disabled = true;
+        btn.classList.add("is-busy");
+        btn.innerHTML = '<span class="btn-spinner" aria-hidden="true"></span>送出中…';
+      } else if (btn.dataset.originalHtml !== undefined) {
+        btn.innerHTML = btn.dataset.originalHtml;
+        delete btn.dataset.originalHtml;
+        btn.disabled = false;
+        btn.classList.remove("is-busy");
+      }
+    });
+  }
+
+  // 寫入 GAS 並確認回應。使用 text/plain 避免 CORS 預檢，才能讀取回傳 JSON。
+  async postToGas(payload) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
+    try {
+      const res = await fetch(this.gasUrl, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({ ...payload, key: this.groupKey || DEFAULT_GROUP_KEY }),
+        signal: controller.signal
+      });
+      const data = await res.json().catch(() => null);
+      if (data && data.status === "success") return { ok: true, data };
+      if (data && data.code === "UNAUTHORIZED") return { ok: false, message: "群組通行碼錯誤" };
+      return { ok: false, message: (data && data.message) || `伺服器回應異常 (${res.status})` };
+    } catch (err) {
+      console.warn("GAS POST error:", err);
+      return { ok: false, message: err.name === "AbortError" ? "連線逾時" : "網路連線失敗" };
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -1783,7 +1809,7 @@ class LunchApp {
     this.updateUserUI();
   }
 
-  showToast(message) {
+  showToast(message, duration = 2800) {
     const container = document.getElementById("toast-container");
     if (!container) return;
     const toast = document.createElement("div");
@@ -1792,7 +1818,7 @@ class LunchApp {
     container.appendChild(toast);
     setTimeout(() => {
       toast.remove();
-    }, 2800);
+    }, duration);
   }
 }
 

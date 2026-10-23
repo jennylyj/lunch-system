@@ -132,9 +132,7 @@ function doPost(e) {
         isSurgeon ? "上刀" : ""
       ]);
 
-      // 動態更新金庫
-      var topUpsData = getTopUpsData(ss);
-      calculateTreasury(ss, topUpsData);
+      // 為加快送單速度，不在此重算金庫；金庫會在下次 getInitData 時自動重算
 
       return ContentService
         .createTextOutput(JSON.stringify({ status: "success", message: "Order logged successfully" }))
@@ -570,16 +568,8 @@ function calculateTreasury(ss, topUpsData) {
     }
   }
 
-  // 整理成陣列並更新/同步試算表中的【金庫】頁面
+  // 整理成陣列並回傳 (純記憶體計算，不再寫入/修改試算表【金庫】頁面，避免重複寫入與競態條件)
   var treasuryList = [];
-  var treasurySheet = ss.getSheetByName("金庫") || ss.insertSheet("金庫");
-  
-  // 保留原有 Header
-  treasurySheet.clear();
-  treasurySheet.appendRow(["姓名", "現在餘額", "累積儲值錢", "累積消費", "最後更新時間"]);
-
-  var nowStr = Utilities.formatDate(new Date(), "GMT+8", "yyyy-MM-dd HH:mm:ss");
-  
   Object.keys(treasuryMap).forEach(function(uName) {
     var dep = treasuryMap[uName].totalDeposit;
     var spe = treasuryMap[uName].totalSpent;
@@ -591,8 +581,6 @@ function calculateTreasury(ss, topUpsData) {
       totalDeposit: dep,
       totalSpent: spe
     });
-
-    treasurySheet.appendRow([uName, bal, dep, spe, nowStr]);
   });
 
   return treasuryList;
