@@ -178,6 +178,22 @@ function safeParseArray(key, fallback) {
   }
 }
 
+// 本地資料版本號：舊版 (no-cors) 可能在手機留下「顯示成功但沒寫進試算表」的假訂單。
+// 版本不符時清除本地暫存，改由試算表重新載入。若之後需要再強制清除，把這個數字加 1 即可。
+const LOCAL_DATA_VERSION = "2";
+(function migrateLocalData() {
+  try {
+    if (localStorage.getItem("lunch_app_data_version") === LOCAL_DATA_VERSION) return;
+    ["lunch_app_mock_orders", "lunch_app_mock_schedule", "lunch_app_mock_topups", "lunch_app_gas_url"]
+      .forEach(k => localStorage.removeItem(k));
+    // 保留 lunch_app_user 與 lunch_app_group_key，同學不用重新登入
+    localStorage.setItem("lunch_app_data_version", LOCAL_DATA_VERSION);
+    console.info("Local cache cleared for data version", LOCAL_DATA_VERSION);
+  } catch (e) {
+    console.warn("Local data migration failed:", e);
+  }
+})();
+
 class LunchApp {
   constructor() {
     this.currentUser = localStorage.getItem("lunch_app_user") || null;
